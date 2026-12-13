@@ -39,9 +39,13 @@ h2{font-size:21px;margin:8px 0 10px;color:light-dark(var(--pur),var(--gold))}
 label.pick{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;border:2px dashed var(--pur);border-radius:14px;color:light-dark(var(--pur),var(--gold));font-weight:800;cursor:pointer}
 label.pick input{display:none}
 input[type=text]{width:100%;min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;font-size:16px}
-.crop{position:relative;margin-top:10px;touch-action:none;user-select:none;-webkit-user-select:none}
+.crop{position:relative;margin-top:10px;user-select:none;-webkit-user-select:none;touch-action:pan-y}
 .crop img{display:block;width:100%;border-radius:10px}
-.crop .r{position:absolute;border:3px solid var(--gold);box-shadow:0 0 0 9999px #0007;border-radius:6px}
+.crop .r{position:absolute;border:3px dashed var(--pur);border-radius:6px;background:transparent;touch-action:none}
+.crop .r.on{border:4px solid var(--gold);background:transparent;box-shadow:0 0 0 2px #5b2a92}
+.crop .r b{position:absolute;top:-14px;inset-inline-start:-14px;width:28px;height:28px;border-radius:50%;background:var(--pur);color:#fff;display:grid;place-items:center;font-size:14px}
+.crop .h{position:absolute;width:34px;height:34px;border-radius:50%;background:var(--gold);border:3px solid #fff;touch-action:none}
+.crop .h[data-c=tl]{left:-17px;top:-17px}.crop .h[data-c=tr]{right:-17px;top:-17px}.crop .h[data-c=bl]{left:-17px;bottom:-17px}.crop .h[data-c=br]{right:-17px;bottom:-17px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .chips button{min-height:44px;padding:0 14px;border-radius:22px;border:1.5px solid var(--pur);background:transparent;color:var(--ink)}
 .chips button[aria-pressed=true]{background:var(--pur);color:#fff}
@@ -72,7 +76,8 @@ input[type=text]{width:100%;min-height:48px;border-radius:12px;border:1.5px soli
   </div>
   <div class="step hidden" id="s2"><h3><span class="num">2</span>ما الذي يخرج من الصفحة؟</h3>
     <div class="chips" id="srcChips"><button type="button" data-v="crop" aria-pressed="true">جزء من الصفحة</button><button type="button" data-v="other" aria-pressed="false">صورة أخرى</button><button type="button" data-v="video" aria-pressed="false">فيديو</button></div>
-    <div id="cropBox"><p class="hint">اسحبي بإصبعك حول الصورة التي تريدين إخراجها.</p><div class="crop" id="crop"><img id="cropImg" alt="الصفحة"><div class="r" id="rect"></div></div></div>
+    <div id="cropBox"><p class="hint">حرّكي المربع الذهبي فوق الصورة، وكبّريه أو صغّريه من الدوائر في زواياه. لإخراج أكثر من صورة اضغطي «+ جزء آخر».</p><div class="crop" id="crop"><img id="cropImg" alt="الصفحة"><div id="rects"></div></div>
+      <div class="row"><button type="button" class="btn ghost" id="addPart">+ جزء آخر</button><button type="button" class="btn ghost" id="delPart">حذف المحدد</button></div></div>
     <label class="pick hidden" id="otherPick"><input type="file" accept="image/*" id="fOther">اختاري الصورة (يفضل PNG بخلفية شفافة)</label>
     <label class="pick hidden" id="videoPick"><input type="file" accept="video/*" id="fVideo">اختاري مقطع الفيديو</label>
     <p class="hint ok" id="srcOk"></p>
@@ -136,7 +141,7 @@ $('list').addEventListener('click',async e=>{
 
 /* ---------- add wizard ---------- */
 const st={};
-function resetAdd(){Object.keys(st).forEach(k=>delete st[k]);st.src='crop';st.fx='popup';st.crop={x:.1,y:.1,w:.8,h:.8};
+function resetAdd(){Object.keys(st).forEach(k=>delete st[k]);st.src='crop';st.fx='popup';st.parts=[{x:.3,y:.3,w:.4,h:.3}];st.sel=0;
   ['s2','s3','s4','prog','pName'].forEach(i=>$(i).classList.add('hidden'));$('addErr').innerHTML='';$('pName').value='';$('pTitle').value='';$('audOk').textContent='';$('srcOk').textContent='';
   setChips('srcChips','crop');setChips('fxChips','popup');showSrc();['fPage','fOther','fVideo','fAudio'].forEach(i=>$(i).value='')}
 function setChips(id,v){$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))}
@@ -150,13 +155,25 @@ $('fOther').onchange=e=>{st.other=e.target.files[0]||null;showSrc()};
 $('fVideo').onchange=e=>{st.video=e.target.files[0]||null;showSrc()};
 $('fAudio').onchange=e=>{st.audio=e.target.files[0]||null;$('audOk').textContent=st.audio?'تم إضافة الصوت':''};
 
-/* crop rectangle */
-function drawRect(){const r=$('rect'),c=st.crop;r.style.left=c.x*100+'%';r.style.top=c.y*100+'%';r.style.width=c.w*100+'%';r.style.height=c.h*100+'%'}
-{let s=null;const box=$('crop');
- const pt=e=>{const b=box.getBoundingClientRect();return{x:Math.min(1,Math.max(0,(e.clientX-b.left)/b.width)),y:Math.min(1,Math.max(0,(e.clientY-b.top)/b.height))}};
- box.addEventListener('pointerdown',e=>{s=pt(e);box.setPointerCapture(e.pointerId)});
- box.addEventListener('pointermove',e=>{if(!s)return;const p=pt(e);const c={x:Math.min(s.x,p.x),y:Math.min(s.y,p.y),w:Math.abs(p.x-s.x),h:Math.abs(p.y-s.y)};if(c.w>.03&&c.h>.03){st.crop=c;drawRect()}});
- box.addEventListener('pointerup',()=>{s=null});}
+/* crop rectangles: move, resize, several parts */
+function drawRect(){const R=$('rects');R.innerHTML=st.parts.map((c,i)=>`<div class="r${i===st.sel?' on':''}" data-i="${i}" style="left:${c.x*100}%;top:${c.y*100}%;width:${c.w*100}%;height:${c.h*100}%"><b>${i+1}</b>${i===st.sel?'<i class="h" data-c="tl"></i><i class="h" data-c="tr"></i><i class="h" data-c="bl"></i><i class="h" data-c="br"></i>':''}</div>`).join('')}
+{let drag=null;const box=$('crop');
+ const pt=e=>{const b=box.getBoundingClientRect();return{x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}};
+ const cl=(v,a,b)=>Math.min(b,Math.max(a,v));
+ box.addEventListener('pointerdown',e=>{const r=e.target.closest('.r');if(!r)return;e.preventDefault();const i=+r.dataset.i;const h=e.target.closest('.h');
+   if(i!==st.sel){st.sel=i;drawRect();return}
+   drag={i,c:h?h.dataset.c:null,p:pt(e),o:{...st.parts[i]}};});
+ window.addEventListener('pointermove',e=>{if(!drag)return;e.preventDefault();const p=pt(e),dx=p.x-drag.p.x,dy=p.y-drag.p.y,o=drag.o,m=.05;let c={...o};
+   if(!drag.c){c.x=cl(o.x+dx,0,1-o.w);c.y=cl(o.y+dy,0,1-o.h)}
+   else{let x1=o.x,y1=o.y,x2=o.x+o.w,y2=o.y+o.h;
+     if(drag.c.includes('l'))x1=cl(x1+dx,0,x2-m);if(drag.c.includes('r'))x2=cl(x2+dx,x1+m,1);
+     if(drag.c.includes('t'))y1=cl(y1+dy,0,y2-m);if(drag.c.includes('b'))y2=cl(y2+dy,y1+m,1);
+     c={x:x1,y:y1,w:x2-x1,h:y2-y1}}
+   st.parts[drag.i]=c;const el=$('rects').children[drag.i];el.style.left=c.x*100+'%';el.style.top=c.y*100+'%';el.style.width=c.w*100+'%';el.style.height=c.h*100+'%'},{passive:false});
+ window.addEventListener('pointerup',()=>{drag=null});
+ window.addEventListener('pointercancel',()=>{drag=null});}
+$('addPart').onclick=()=>{if(st.parts.length>=5)return;st.parts.push({x:.35,y:.4,w:.3,h:.2});st.sel=st.parts.length-1;drawRect()};
+$('delPart').onclick=()=>{if(st.parts.length<=1)return;st.parts.splice(st.sel,1);st.sel=0;drawRect()};
 
 /* audio recording */
 let rec=null;
@@ -178,16 +195,16 @@ $('saveBtn').onclick=async()=>{
   $('saveBtn').disabled=true;$('prog').classList.remove('hidden');
   try{
     const tcv=canvasOf(st.pageImg,1000);const target=await toBlob(tcv);
-    let pop=null;
-    if(st.src==='crop')pop=await toBlob(canvasOf(st.pageImg,1024,st.crop));
-    if(st.src==='other'){const oi=await fileToImg(st.other);pop=await toBlob(canvasOf(oi,1024),'image/png')}
+    let parts=[];
+    if(st.src==='crop')for(const c of st.parts)parts.push({crop:c,pop:await toBlob(canvasOf(st.pageImg,1024,c))});
+    if(st.src==='other'){const oi=await fileToImg(st.other);parts.push({crop:null,pop:await toBlob(canvasOf(oi,1024),'image/png')})}
     $('progTxt').textContent='جارٍ تحميل أداة التعرف على الصفحة…';
     const C=await getCompiler();const comp=new C();
     const ti=await blobToImg(target);
     $('progTxt').textContent='جارٍ تحليل الصفحة، قد يستغرق دقيقة…';
     await comp.compileImageTargets([ti],p=>{$('progBar').style.width=Math.round(p)+'%'});
     const buf=await comp.exportData();
-    const page={id:Date.now(),name:$('pName').value.trim()||'صفحة بدون اسم',target,mind:new Blob([buf]),pop,video:st.src==='video'?st.video:null,fx:st.fx,title:$('pTitle').value.trim(),audio:st.audio||null,crop:st.src==='crop'?st.crop:null};
+    const page={id:Date.now(),name:$('pName').value.trim()||'صفحة بدون اسم',target,mind:new Blob([buf]),parts,video:st.src==='video'?st.video:null,fx:st.fx,title:$('pTitle').value.trim(),audio:st.audio||null};
     await putPage(page);
     $('add').classList.add('hidden');$('home').classList.remove('hidden');await renderList();
   }catch(e){err.innerHTML='<div class="err">تعذّر تجهيز الصفحة. تأكدي من الاتصال بالإنترنت وجرّبي صورة أوضح.</div>'}
@@ -217,34 +234,40 @@ async function runAR(p){
     scene.add(new THREE.HemisphereLight(0xffffff,0x553377,1.2));
     const a=ar.addAnchor(0);
     const pageAspect=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i.naturalHeight/i.naturalWidth);i.src=URL.createObjectURL(p.target)});
-    /* content source */
-    let tex,aspect=1;
-    if(v){if(!v.videoWidth)await new Promise(ok=>{v.onloadedmetadata=ok;setTimeout(ok,3000)});aspect=(v.videoHeight||9)/(v.videoWidth||16);tex=new THREE.VideoTexture(v)}
-    else{const src=URL.createObjectURL(p.pop);aspect=await new Promise(ok=>{const i=new Image();i.onload=()=>ok(i.naturalHeight/i.naturalWidth);i.src=src});tex=texFrom(src)}
-    const W=Math.min(.75,.75/Math.max(aspect,.6)),H=W*aspect;
-    /* pivot at bottom edge of the card */
-    const root=new THREE.Group();a.group.add(root);
-    let base=new THREE.Vector3(0,-pageAspect*.25,0);
-    if(p.crop){base.set((p.crop.x+p.crop.w/2-.5),(.5-(p.crop.y+p.crop.h))*pageAspect,0)}
-    root.position.copy(base);
-    const pivot=new THREE.Group();root.add(pivot);
-    const frame=new THREE.Mesh(new THREE.PlaneGeometry(W+.04,H+.04),new THREE.MeshBasicMaterial({color:0xe9b949,side:THREE.DoubleSide}));frame.position.set(0,H/2+.02,-.003);pivot.add(frame);
-    const card=new THREE.Mesh(new THREE.PlaneGeometry(W,H),new THREE.MeshBasicMaterial({map:tex,transparent:!p.video}));card.position.set(0,H/2+.02,0);pivot.add(card);
-    const shadow=new THREE.Mesh(new THREE.CircleGeometry(.5,48),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.28}));shadow.scale.set(W*1.1,.12,1);shadow.position.set(0,.02,.002);root.add(shadow);
-    let label=null;if(p.title){const lt=textTex(p.title);label=new THREE.Mesh(new THREE.PlaneGeometry(.7,.137),new THREE.MeshBasicMaterial({map:lt,transparent:true}));label.position.set(0,H+.16,0);pivot.add(label)}
+    /* content: one card per part */
+    let parts=p.parts||(p.pop?[{crop:p.crop||null,pop:p.pop}]:[]);
+    if(v)parts=[{crop:null,video:true}];
+    const cards=[];
+    for(const [i,pt] of parts.entries()){
+      let tex,aspect=1;
+      if(pt.video){if(!v.videoWidth)await new Promise(ok=>{v.onloadedmetadata=ok;setTimeout(ok,3000)});aspect=(v.videoHeight||9)/(v.videoWidth||16);tex=new THREE.VideoTexture(v)}
+      else{const src=URL.createObjectURL(pt.pop);aspect=await new Promise(ok=>{const im=new Image();im.onload=()=>ok(im.naturalHeight/im.naturalWidth);im.src=src});tex=texFrom(src)}
+      let W=pt.crop?Math.min(.8,Math.max(.25,pt.crop.w*1.25)):Math.min(.75,.75/Math.max(aspect,.6));if(W*aspect>.8)W=.8/aspect;const H=W*aspect;
+      const root=new THREE.Group();a.group.add(root);
+      if(pt.crop)root.position.set(pt.crop.x+pt.crop.w/2-.5,(.5-(pt.crop.y+pt.crop.h))*pageAspect,.002*i);else root.position.set(0,-pageAspect*.25,0);
+      const pivot=new THREE.Group();root.add(pivot);
+      const frame=new THREE.Mesh(new THREE.PlaneGeometry(W+.03,H+.03),new THREE.MeshBasicMaterial({color:0xe9b949,side:THREE.DoubleSide}));frame.position.set(0,H/2+.015,-.003);pivot.add(frame);
+      const card=new THREE.Mesh(new THREE.PlaneGeometry(W,H),new THREE.MeshBasicMaterial({map:tex,transparent:!pt.video}));card.position.set(0,H/2+.015,0);pivot.add(card);
+      const shadow=new THREE.Mesh(new THREE.CircleGeometry(.5,48),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.28}));shadow.scale.set(W*1.1,.1,1);shadow.position.set(0,.01,.001);root.add(shadow);
+      if(i===0&&p.title){const lt=textTex(p.title);const label=new THREE.Mesh(new THREE.PlaneGeometry(.6,.117),new THREE.MeshBasicMaterial({map:lt,transparent:true}));label.position.set(0,H+.12,0);pivot.add(label)}
+      pivot.visible=false;cards.push({pivot,i});
+    }
+    const H=pageAspect*.5,W=1;
     /* sparkles */
     const N=60,pos=new Float32Array(N*3),spd=[];for(let i=0;i<N;i++){pos[i*3]=(Math.random()-.5)*W*1.4;pos[i*3+1]=Math.random()*H;pos[i*3+2]=(Math.random()-.5)*.2;spd.push(.1+Math.random()*.25)}
     const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pos,3));
-    const sparks=new THREE.Points(pg,new THREE.PointsMaterial({color:0xffd56b,size:.018,transparent:true,opacity:.9}));pivot.add(sparks);
+    const sparks=new THREE.Points(pg,new THREE.PointsMaterial({color:0xffd56b,size:.018,transparent:true,opacity:.9}));sparks.rotation.x=1.2;sparks.position.y=-pageAspect*.3;a.group.add(sparks);
     let t0=0,shown=false;
     a.onTargetFound=()=>{t0=performance.now();shown=true;$('arMsg').textContent=p.name;media.forEach(m=>{try{m.currentTime=0;m.play().catch(()=>{})}catch(e){}})};
-    a.onTargetLost=()=>{shown=false;$('arMsg').textContent='وجّهي الكاميرا إلى الصفحة';media.forEach(m=>{try{m.pause()}catch(e){}})};
+    a.onTargetLost=()=>{shown=false;cards.forEach(c=>c.pivot.visible=false);$('arMsg').textContent='وجّهي الكاميرا إلى الصفحة';media.forEach(m=>{try{m.pause()}catch(e){}})};
     const ease=x=>1-Math.pow(1-x,3),back=x=>{const c=1.7;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
     renderer.setAnimationLoop(()=>{
-      if(shown){const t=(performance.now()-t0)/1000,k=Math.min(1,t/1.1);
-        if(p.fx==='popup'){pivot.rotation.x=back(k)*1.35;pivot.position.z=0;pivot.scale.setScalar(.2+.8*ease(k));pivot.rotation.y=Math.sin(t*.8)*.12*k}
-        else if(p.fx==='float'){pivot.rotation.x=ease(k)*1.2;pivot.position.z=ease(k)*.12+Math.sin(t*2)*.02*k;pivot.rotation.y=t*.6*k}
-        else{pivot.rotation.x=ease(k)*1.1;const b=Math.abs(Math.sin(t*3))*.06*(1-k)+0;pivot.position.z=.05*ease(k)+b;pivot.scale.setScalar(.3+back(k)*.9)}
+      if(shown){const T=(performance.now()-t0)/1000;
+        for(const {pivot,i} of cards){const t=Math.max(0,T-i*.35),k=Math.min(1,t/1.1);pivot.visible=T>=i*.35;
+        if(p.fx==='popup'){pivot.rotation.x=back(k)*1.35;pivot.position.z=0;pivot.scale.setScalar(.2+.8*ease(k));pivot.rotation.y=Math.sin(t*.8+i)*.12*k}
+        else if(p.fx==='float'){pivot.rotation.x=ease(k)*1.2;pivot.position.z=ease(k)*.12+Math.sin(t*2+i)*.02*k;pivot.rotation.y=t*.6*k}
+        else{pivot.rotation.x=ease(k)*1.1;pivot.position.z=.05*ease(k);pivot.scale.setScalar(.3+back(k)*.9)}}
+        const t=T;
         const ar2=sparks.geometry.attributes.position;for(let i=0;i<N;i++){ar2.array[i*3+1]+=spd[i]*.01;if(ar2.array[i*3+1]>H*1.2)ar2.array[i*3+1]=0}ar2.needsUpdate=true;
         sparks.material.opacity=.4+.5*Math.abs(Math.sin(t*2));}
       renderer.render(scene,camera)});
